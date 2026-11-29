@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import { analyzeSwing, detectPhases, type Frame } from "./analysis";
 
 // Synthetic face-on swing. Landmarks: 0 nose, 11/12 shoulders, 15/16 wrists, 23/24 hips (MediaPipe).
-function swing(o: { sway?: number; head?: number; turnDeg?: number; backFrames?: number; downFrames?: number } = {}): Frame[] {
-  const { sway = 0, head = 0, turnDeg = 90, backFrames = 30, downFrames = 10 } = o;
+// The downswing accelerates into impact, like a real swing. With finish, the hands rise above the top after impact.
+function swing(o: { sway?: number; head?: number; turnDeg?: number; backFrames?: number; downFrames?: number; finish?: boolean } = {}): Frame[] {
+  const { sway = 0, head = 0, turnDeg = 90, backFrames = 30, downFrames = 10, finish = false } = o;
+  const impactAt = backFrames + downFrames;
   const frames: Frame[] = [];
-  const total = backFrames + downFrames + 5;
+  const total = impactAt + (finish ? 15 : 5);
   for (let i = 0; i < total; i++) {
     const t = i / 60;
-    const prog = i <= backFrames ? i / backFrames : Math.max(0, 1 - (i - backFrames) / downFrames);
+    const k = Math.min(1, Math.max(0, (i - backFrames) / downFrames));
+    const prog = i <= backFrames ? i / backFrames : 1 - k * k;
     const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5 }));
     const shoulderHalf = 0.1 * Math.cos((turnDeg * prog * Math.PI) / 180);
     lm[11] = { x: 0.5 - shoulderHalf + sway * prog * 0.5, y: 0.4 };
@@ -16,7 +19,7 @@ function swing(o: { sway?: number; head?: number; turnDeg?: number; backFrames?:
     lm[23] = { x: 0.45 + sway * prog, y: 0.6 };
     lm[24] = { x: 0.55 + sway * prog, y: 0.6 };
     lm[0] = { x: 0.5 + head * prog, y: 0.3 };
-    const wristY = 0.55 - 0.35 * prog; // hands rise toward the top
+    const wristY = finish && i > impactAt ? 0.55 - 0.45 * Math.min(1, (i - impactAt) / 10) : 0.55 - 0.35 * prog;
     lm[15] = { x: 0.5, y: wristY };
     lm[16] = { x: 0.5, y: wristY };
     frames.push({ t, lm });
@@ -25,10 +28,15 @@ function swing(o: { sway?: number; head?: number; turnDeg?: number; backFrames?:
 }
 
 describe("detectPhases", () => {
-  it("finds top and impact", () => {
+  it("finds the top at the end of the backswing and impact where the hands are fastest", () => {
     const p = detectPhases(swing());
     expect(p.top).toBe(30);
-    expect(p.impact).toBeGreaterThan(30);
+    expect(p.impact).toBe(40);
+  });
+  it("does not mistake a high finish for the top", () => {
+    const p = detectPhases(swing({ finish: true }));
+    expect(p.top).toBe(30);
+    expect(p.impact).toBe(40);
   });
 });
 
