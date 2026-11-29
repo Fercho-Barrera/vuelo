@@ -12,19 +12,24 @@ export type Result =
   | { ok: true; faults: Fault[]; metrics: { swayPct: number; headPct: number; shoulderTurnDeg: number; tempoRatio: number }; phases: Phases };
 
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-const wristY = (f: Frame) => (f.lm[L_WR].y + f.lm[R_WR].y) / 2;
+const handPoint = (f: Frame): Point => ({ x: (f.lm[L_WR].x + f.lm[R_WR].x) / 2, y: (f.lm[L_WR].y + f.lm[R_WR].y) / 2 });
+const wristY = (f: Frame) => handPoint(f).y;
 const hipX = (f: Frame) => (f.lm[L_HIP].x + f.lm[R_HIP].x) / 2;
 const hipWidth = (f: Frame) => dist(f.lm[L_HIP], f.lm[R_HIP]);
 const shoulderWidth = (f: Frame) => Math.abs(f.lm[L_SH].x - f.lm[R_SH].x);
 
+// Impact is where the hands are fastest. The top is the highest the hands get before impact (the backswing),
+// so a high finish after impact is never mistaken for the top.
 export function detectPhases(frames: Frame[]): Phases {
-  let top = 0;
-  for (let i = 1; i < frames.length; i++) if (wristY(frames[i]) < wristY(frames[top])) top = i;
-  const address = wristY(frames[0]);
-  let impact = frames.length - 1;
-  for (let i = top + 1; i < frames.length; i++) {
-    if (wristY(frames[i]) >= address - 0.02) { impact = i; break; }
+  let impact = 0, fastest = -1;
+  for (let i = 1; i < frames.length; i++) {
+    const a = handPoint(frames[i - 1]), b = handPoint(frames[i]);
+    const dt = frames[i].t - frames[i - 1].t;
+    const speed = dt > 0 ? dist(a, b) / dt : 0;
+    if (speed > fastest) { fastest = speed; impact = i; }
   }
+  let top = 0;
+  for (let i = 1; i <= impact; i++) if (wristY(frames[i]) < wristY(frames[top])) top = i;
   return { top, impact };
 }
 
